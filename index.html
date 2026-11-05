@@ -1454,7 +1454,7 @@ function openWatch(){
       }
 
       bd.appendChild(el('div','bandNote',
-        '手錶的瀏覽器不支援一般網頁，這是專用的簡化版。在手機瀏覽器打開下面的網址並加入書籤，書籤同步到手錶後點一下就能記錄，不用再輸入通關密語。'));
+        '這是手錶專用的簡化版（GitHub 上的 watch.html）。在手機的三星瀏覽器打開下面的網址並加入書籤，書籤同步到手錶後點一下就能記錄，不用再輸入通關密語。'));
 
       bd.appendChild(el('div','secTitle','上半部：距上次多久'));
       bd.appendChild(checkList(WATCH_STATS,pickedSt));
@@ -1483,7 +1483,10 @@ function openWatch(){
         }catch(e){ return btoa(unescape(encodeURIComponent(str))); }
       }
       function watchUrl(){
-        return CFG.url+'?watch=1&k='+encodeURIComponent(b64(CFG.secret))+
+        /* 手錶頁跟 index.html 放在同一個 GitHub Pages 資料夾 */
+        var base=location.href.split('#')[0].split('?')[0].replace(/[^\/]*$/,'');
+        return base+'watch.html?u='+encodeURIComponent(CFG.url)+
+          '&k='+encodeURIComponent(b64(CFG.secret))+
           '&by='+encodeURIComponent(who.value.trim()||'手錶');
       }
       function refreshUrl(){ urlTxt.textContent=watchUrl(); }
