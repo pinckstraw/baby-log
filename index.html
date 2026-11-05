@@ -2266,10 +2266,12 @@ function swipeNav(dir){
     list=['vaccine','dental','temp']; cur=careSub;
     apply=function(v){ careSub=v; };
   }else if(S.tab==='stats'){
-    list=PREFS.types.filter(function(k){return STAT_TYPES[k];});
-    if(!list.length) list=['all'];
-    cur=hourMetric;
-    apply=function(v){ hourMetric=v; };
+    /* 統計頁：左右滑切換日期區間（左滑往後、右滑往前，跟今日頁一致） */
+    if(dir>0 && statOffset>=0){ toast('已經是最新的區間了'); return; }
+    statOffset+=dir;
+    S.keepScroll=true;
+    render();
+    return;
   }else return;                       /* 交接頁不切換 */
   var i=list.indexOf(cur);
   if(i<0) i=0;
