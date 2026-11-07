@@ -6,21 +6,32 @@
 <meta name="theme-color" content="#1a0710">
 <title>育兒日誌</title>
 <style>
-  html,body{margin:0;padding:0;background:#1a0710;color:#FCF5EE;
-    font-family:sans-serif;overflow-x:hidden;width:100%}
-  #app{width:100%;overflow:hidden}
-  #app svg{display:block;width:100%;height:auto}
-  #app a,#app g[data-t]{cursor:pointer}
-  #dbg{color:#FFC4C4;font-size:12px;text-align:center;padding:6px;line-height:1.5}
+  html,body{margin:0;padding:0;height:100%;background:#1a0710;color:#FCF5EE;
+    font-family:sans-serif;overflow:hidden;width:100%}
+  /* 上下分頁：一次滑一整頁 */
+  #pages{height:100%;width:100%;overflow-y:auto;overflow-x:hidden;
+    scroll-snap-type:y mandatory;-webkit-overflow-scrolling:touch}
+  .pg{height:100%;width:100%;scroll-snap-align:start;scroll-snap-stop:always;
+    position:relative;overflow:hidden}
+  .pg svg{display:block;width:100%;height:100%}
+  .pg g[data-t],.pg [data-go]{cursor:pointer}
+  #toast{position:fixed;left:50%;top:16%;transform:translateX(-50%);
+    background:#850E35;color:#FCF5EE;border:1px solid #FFC4C4;border-radius:999px;
+    padding:6px 16px;font-size:15px;white-space:nowrap;opacity:0;
+    transition:opacity .25s;pointer-events:none;z-index:9}
+  #toast.on{opacity:1}
+  #toast.err{background:#3a1020;color:#FFC4C4;border-color:#EE6983}
+  #dbg{position:fixed;bottom:18%;left:0;right:0;color:#FFC4C4;font-size:11px;
+    text-align:center;line-height:1.4;pointer-events:none}
 </style>
 </head>
 <body>
-<div id="app"></div>
+<div id="pages"></div>
+<div id="toast"></div>
 <div id="dbg"></div>
 <script>
-/* 手錶專用頁：純靜態，放在 GitHub Pages，不經過 Google 的 iframe。
-   讀寫資料用 JSONP（script 標籤），不需要 fetch，也沒有跨網域限制。
-   網址參數：u=Apps Script exec 網址、k=Base64 通關密語、by=記錄者 */
+/* 手錶專用頁（GitHub Pages）。第一頁：距上次多久；往下：記錄按鈕（每頁最多 4 顆）。
+   讀寫用 JSONP，不需要 fetch。網址參數：u=exec 網址、k=Base64 通關密語、by=記錄者 */
 (function(){
   function q(name){
     var m=new RegExp('[?&]'+name+'=([^&#]*)').exec(location.search);
@@ -29,69 +40,111 @@
   var U=q('u'), BY=q('by')||'手錶', SECRET='';
   try{ SECRET=decodeURIComponent(escape(atob(q('k')))); }catch(e){}
   if(!SECRET) SECRET=q('secret');
-  var DEBUG=!!q('debug');
 
-  var ROSE=['#EE6983','#3A0A1C'], WINE=['#850E35','#FCF5EE'];
-  var app=document.getElementById('app');
-  var busy=false, seq=0, msg='', msgOk=true;
+  var LABEL={'💧':'尿尿','💩':'大便','🌙':'睡眠','🍼':'餵奶','💊':'用藥','🌡':'量體溫','☀':'清醒'};
+  var BLABEL={pee:'尿尿',poop:'大便',sleep:'開始睡',wake:'起床',feed:'餵奶',solid:'副食品',med:'用藥',temp:'體溫'};
+  var ROSE='#EE6983', WINE='#850E35', DARKTXT='#3A0A1C', LIGHT='#FCF5EE', PINK='#FFC4C4';
+
+  var pages=document.getElementById('pages');
+  var toastEl=document.getElementById('toast');
+  var busy=false, busyType='', seq=0, last=null, toastTimer=null;
 
   function esc(t){ return String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+  /* ☀、🌡 加上彩色變體符號，不然在部分手錶上會變成黑色線條圖示 */
+  function emo(t){ return t==='☀'?'☀\uFE0F':t==='🌡'?'🌡\uFE0F':t; }
+  function svg(inner){
+    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" '+
+      'preserveAspectRatio="xMidYMid meet" font-family="sans-serif">'+inner+'</svg>';
+  }
 
-  /* 用 SVG 畫：viewBox 0–100 等比例縮放，內容收在中央 x 16–84，圓形錶面四角不會被切 */
-  function draw(d){
-    var PAD=8, ROW_H=12, ROW_GAP=3, R=16, GAP=3, y=PAD, g='';
-    if(msg){
-      g+='<rect x="16" y="'+y+'" width="68" height="12" rx="6" fill="'+(msgOk?'#850E35':'#3a1020')+
-        '" stroke="'+(msgOk?'#FFC4C4':'#EE6983')+'" stroke-width="0.5"/>'+
-        '<text x="50" y="'+(y+8)+'" text-anchor="middle" font-size="5" fill="'+
-        (msgOk?'#FCF5EE':'#FFC4C4')+'">'+esc(msg)+'</text>';
-      y+=12+ROW_GAP;
-    }
-    var stats=(d&&d.stats)||[];
-    for(var i=0;i<stats.length;i++){
-      g+='<rect x="16" y="'+y+'" width="68" height="'+ROW_H+'" rx="6" fill="#2c0d1a" '+
-        'stroke="rgba(255,196,196,.3)" stroke-width="0.4"/>'+
-        '<text x="30" y="'+(y+8.4)+'" text-anchor="middle" font-size="7">'+esc(stats[i].icon)+'</text>'+
-        '<text x="38" y="'+(y+8.2)+'" font-size="6.4" font-weight="bold" fill="#FFC4C4">'+
-        esc(stats[i].txt)+'</text>';
-      y+=ROW_H+ROW_GAP;
-    }
-    if(stats.length) y+=3;
-    var btns=(d&&d.btns)||[];
-    for(var b=0;b<btns.length;b+=2){
-      var cy=y+R;
-      for(var c=0;c<2;c++){
-        var it=btns[b+c]; if(!it) break;
-        var col=((b+c)%2===0)?ROSE:WINE;
-        var cx=c===0?(50-R-GAP/2):(50+R+GAP/2);
-        g+='<g data-t="'+it.type+'">'+
-          '<circle cx="'+cx+'" cy="'+cy+'" r="'+R+'" fill="'+col[0]+
-          '" stroke="rgba(255,196,196,.35)" stroke-width="0.5"/>'+
-          '<text x="'+cx+'" y="'+(cy+6.2)+'" text-anchor="middle" font-size="17">'+esc(it.icon)+'</text></g>';
+  /* 第一頁：距上次。圓形錶面，內容收在中央，各列用細線分隔 */
+  function statsPage(stats){
+    var g='<text x="50" y="15" text-anchor="middle" font-size="5" fill="'+ROSE+
+      '" letter-spacing="0.6">距上次</text>';
+    var n=stats.length;
+    if(!n){
+      g+='<text x="50" y="52" text-anchor="middle" font-size="6" fill="'+PINK+'">尚未設定顯示項目</text>';
+    }else{
+      var top=22, bottom=84, h=(bottom-top)/n;
+      var big = n<=2 ? 13 : n===3 ? 11 : n===4 ? 8.6 : 7.5;   /* 項目越少字越大 */
+      var ic  = big*0.85, lb = Math.max(3.6, big*0.38);
+      for(var i=0;i<n;i++){
+        var cy=top+h*i+h/2;
+        if(i>0){
+          /* 分隔線：依所在高度算出圓內可用寬度，不會碰到錶框 */
+          var ly=top+h*i, dy=Math.abs(ly-50), half=Math.sqrt(Math.max(0,46*46-dy*dy))*0.72;
+          g+='<line x1="'+(50-half)+'" y1="'+ly+'" x2="'+(50+half)+'" y2="'+ly+
+            '" stroke="'+PINK+'" stroke-opacity="0.22" stroke-width="0.4"/>';
+        }
+        var st=stats[i], label=LABEL[st.icon]||'';
+        var dim = st.txt==='—';
+        g+='<text x="36" y="'+(cy+ic*0.36)+'" text-anchor="middle" font-size="'+ic+'">'+esc(emo(st.icon))+'</text>'+
+          '<text x="45" y="'+(cy+big*0.18)+'" font-size="'+big+'" font-weight="bold" fill="'+
+          (dim?'#7a5562':PINK)+'">'+esc(st.txt)+'</text>'+
+          (n<=4?'<text x="45.5" y="'+(cy+big*0.18+lb+1.2)+'" font-size="'+lb+'" fill="#b58a97">'+esc(label)+'</text>':'');
       }
-      y+=R*2+GAP;
     }
-    var H=y+PAD;
-    app.innerHTML='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 '+H+
-      '" font-family="sans-serif">'+g+'</svg>';
-    if(busy){ var s=app.getElementsByTagName('svg')[0]; if(s) s.style.opacity='.5'; }
+    /* 底部提示：往下滑或點一下到記錄頁 */
+    g+='<g data-go="1"><rect x="34" y="86" width="32" height="10" fill="transparent"/>'+
+      '<text x="50" y="91" text-anchor="middle" font-size="4" fill="'+ROSE+'">記錄</text>'+
+      '<path d="M46 93 L50 96 L54 93" fill="none" stroke="'+ROSE+'" stroke-width="0.8" stroke-linecap="round" stroke-linejoin="round"/></g>';
+    return svg(g);
+  }
+
+  /* 按鈕頁：每頁最多 4 顆，排成 2×2，全部落在圓內 */
+  function btnPage(list,startIdx){
+    var g='', n=list.length, R=17;
+    var pos = n===1 ? [[50,50,22]] :
+              n===2 ? [[31,50,R],[69,50,R]] :
+              n===3 ? [[31,32,R],[69,32,R],[50,69,R]] :
+                      [[31,32,R],[69,32,R],[31,68,R],[69,68,R]];
+    for(var i=0;i<n;i++){
+      var it=list[i], p=pos[i], wine=((startIdx+i)%2===1);
+      var fill=wine?WINE:ROSE, txt=wine?LIGHT:DARKTXT;
+      var on = busy && busyType===it.type;
+      g+='<g data-t="'+it.type+'" opacity="'+(busy&&!on?0.45:1)+'">'+
+        '<circle cx="'+p[0]+'" cy="'+p[1]+'" r="'+p[2]+'" fill="'+fill+
+        '" stroke="'+PINK+'" stroke-opacity="0.35" stroke-width="0.5"/>'+
+        '<text x="'+p[0]+'" y="'+(p[1]+2)+'" text-anchor="middle" font-size="'+(p[2]*0.78)+'">'+esc(emo(it.icon))+'</text>'+
+        '<text x="'+p[0]+'" y="'+(p[1]+p[2]*0.62)+'" text-anchor="middle" font-size="'+(p[2]*0.24)+
+        '" font-weight="bold" fill="'+txt+'">'+esc(on?'記錄中…':(BLABEL[it.type]||''))+'</text></g>';
+    }
+    return svg(g);
+  }
+
+  function render(d){
+    var keepTop=pages.scrollTop;
+    var html='<section class="pg">'+statsPage((d&&d.stats)||[])+'</section>';
+    var btns=(d&&d.btns)||[];
+    for(var i=0;i<btns.length;i+=4){
+      html+='<section class="pg">'+btnPage(btns.slice(i,i+4),i)+'</section>';
+    }
+    pages.innerHTML=html;
+    pages.scrollTop=keepTop;
+  }
+
+  function toast(t,isErr){
+    toastEl.textContent=t;
+    toastEl.className=isErr?'on err':'on';
+    clearTimeout(toastTimer);
+    toastTimer=setTimeout(function(){ toastEl.className=isErr?'err':''; },2600);
   }
 
   function showText(t,retry){
-    app.innerHTML='<div style="text-align:center;padding:30% 12% 0;font-size:16px;color:#FFC4C4;line-height:1.6">'+
-      esc(t)+(retry?'<br><br><span id="rt" style="display:inline-block;padding:8px 18px;'+
-      'border-radius:20px;background:#850E35;color:#FCF5EE">重試</span>':'')+'</div>';
+    pages.innerHTML='<section class="pg"><div style="text-align:center;padding:32% 14% 0;'+
+      'font-size:16px;color:'+PINK+';line-height:1.6">'+esc(t)+
+      (retry?'<br><br><span id="rt" style="display:inline-block;padding:8px 18px;'+
+      'border-radius:20px;background:'+WINE+';color:'+LIGHT+'">重試</span>':'')+'</div></section>';
     var r=document.getElementById('rt'); if(r) r.onclick=function(){ load(''); };
   }
 
-  var last=null;
   try{ last=JSON.parse(localStorage.getItem('bl_watch')||'null'); }catch(e){}
 
   function load(type){
     if(busy) return;
     if(!U||!SECRET){ showText('網址缺少設定，請從手機 App 的「手錶捷徑」重新複製網址',false); return; }
-    busy=true;
-    if(last) draw(last); else showText('載入中…',false);
+    busy=true; busyType=type;
+    if(last) render(last); else showText('載入中…',false);
     var cb='wcb'+(new Date().getTime())+(++seq);
     var s=document.createElement('script');
     var timer=setTimeout(function(){ done(); fail('連線逾時'); },20000);
@@ -99,20 +152,22 @@
       clearTimeout(timer);
       window[cb]=function(){};
       if(s.parentNode) s.parentNode.removeChild(s);
-      busy=false;
+      busy=false; busyType='';
     }
     function fail(t){
-      msg=t; msgOk=false;
-      if(last) draw(last); else showText(t,true);
+      if(last){ render(last); toast(t,true); } else showText(t,true);
     }
     window[cb]=function(j){
       done();
       if(!j||!j.ok){ fail((j&&j.error)||'失敗'); return; }
-      msg=j.msg||''; msgOk=j.msgOk!==false;
       last={stats:j.stats,btns:j.btns};
       try{ localStorage.setItem('bl_watch',JSON.stringify(last)); }catch(e){}
-      draw(last);
-      if(msg) setTimeout(function(){ msg=''; if(last && !busy) draw(last); },4000);
+      render(last);
+      if(j.msg){
+        toast(j.msg, j.msgOk===false);
+        /* 記錄成功就回到第一頁，直接看到時間歸零 */
+        if(j.msgOk!==false) setTimeout(function(){ pages.scrollTop=0; },700);
+      }
     };
     s.onerror=function(){ done(); fail('連線失敗'); };
     s.src=U+(U.indexOf('?')<0?'?':'&')+'action=watchData&callback='+cb+
@@ -121,27 +176,25 @@
     document.body.appendChild(s);
   }
 
-  /* 點按鈕：往上找帶 data-t 的元素 */
-  app.onclick=function(e){
+  pages.onclick=function(e){
     var el=(e&&e.target)||window.event.srcElement;
-    while(el && el!==app){
+    while(el && el!==pages){
       var t=el.getAttribute && el.getAttribute('data-t');
-      if(t){ if(!busy){ msg='記錄中…'; msgOk=true; load(t); } return; }
+      if(t){ if(!busy) load(t); return; }
+      if(el.getAttribute && el.getAttribute('data-go')){ pages.scrollTop=pages.clientHeight; return; }
       el=el.parentNode;
     }
   };
 
-  if(DEBUG){
-    document.getElementById('dbg').innerHTML=
-      'clientWidth='+document.documentElement.clientWidth+
-      '<br>innerWidth='+window.innerWidth+
-      '<br>screen='+(window.screen?screen.width:'?')+
-      '<br>dpr='+(window.devicePixelRatio||'?');
+  if(q('debug')){
+    document.getElementById('dbg').innerHTML='clientWidth='+document.documentElement.clientWidth+
+      ' innerWidth='+window.innerWidth+'<br>innerHeight='+window.innerHeight+
+      ' dpr='+(window.devicePixelRatio||'?');
   }
 
   load('');
-  /* 每分鐘自動更新一次距上次的時間 */
-  setInterval(function(){ if(!busy && !msg) load(''); },60000);
+  /* 每分鐘自動更新距上次的時間（停在第一頁時） */
+  setInterval(function(){ if(!busy && pages.scrollTop<10) load(''); },60000);
 })();
 </script>
 </body>
