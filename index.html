@@ -463,7 +463,7 @@ var TYPES = {
   vaccine: {em:'💉', lb:'疫苗',   color:'#8A6FBF'}
 };
 
-/* 首頁可自訂的快捷鍵 */
+/* ＋ 圓形選單可選的項目 */
 var QUICKS = {
   nurse:   {em:'🤱', lb:'親餵'},
   sleep:   {em:'🌙', lb:'開始睡'},
@@ -498,7 +498,7 @@ var STATS = {
   lastFever:  {lb:'距上次發燒', em:'🔥', c:'#D2523F'}
 };
 
-var DEFAULT_QUICKS = ['sleep','feed','poop','med'];
+var DEFAULT_QUICKS = ['sleep','poop','pee','med','growth','dental','vaccine'];
 var DEFAULT_STATS  = ['sleepToday','feedCount','feedMl','poopCount'];
 
 /* 統計頁上方可切換的類別 */
@@ -523,14 +523,64 @@ var PREFS = {
   clock12: localStorage.getItem('bl_clock12')==='1',
   nurse:  localStorage.getItem('bl_nurseOn')==='1'
 };
+function savePrefsLocal(){
+  try{
+    localStorage.setItem('bl_quicks',JSON.stringify(PREFS.quicks));
+    localStorage.setItem('bl_stats',JSON.stringify(PREFS.stats));
+    localStorage.setItem('bl_statTypes',JSON.stringify(PREFS.types));
+    localStorage.setItem('bl_nightFrom',String(PREFS.nightFrom));
+    localStorage.setItem('bl_nightTo',String(PREFS.nightTo));
+    localStorage.setItem('bl_clock12',PREFS.clock12?'1':'0');
+    localStorage.setItem('bl_nurseOn',PREFS.nurse?'1':'0');
+  }catch(e){}
+}
+
+/* ---- 全家共用的設定：存在試算表 settings 工作表，每個寶寶一份 ---- */
+var prefsTimer=null, prefsSavedAt=0;
+function prefsKey(){ return S && S.kid ? 'prefs_'+S.kid : ''; }
+function prefsSnapshot(){
+  return { quicks:PREFS.quicks, stats:PREFS.stats, types:PREFS.types,
+    nightFrom:PREFS.nightFrom, nightTo:PREFS.nightTo, clock12:PREFS.clock12, nurse:PREFS.nurse };
+}
 function savePrefs(){
-  localStorage.setItem('bl_quicks',JSON.stringify(PREFS.quicks));
-  localStorage.setItem('bl_stats',JSON.stringify(PREFS.stats));
-  localStorage.setItem('bl_statTypes',JSON.stringify(PREFS.types));
-  localStorage.setItem('bl_nightFrom',String(PREFS.nightFrom));
-  localStorage.setItem('bl_nightTo',String(PREFS.nightTo));
-  localStorage.setItem('bl_clock12',PREFS.clock12?'1':'0');
-  localStorage.setItem('bl_nurseOn',PREFS.nurse?'1':'0');
+  savePrefsLocal();
+  var key=prefsKey(); if(!key) return;
+  clearTimeout(prefsTimer);
+  /* 連續調整時只送最後一次 */
+  prefsTimer=setTimeout(function(){
+    prefsTimer=null;
+    var o={}; o[key]=JSON.stringify(prefsSnapshot());
+    api({action:'saveSettings',settings:o}).then(function(){ prefsSavedAt=Date.now(); })
+      .catch(function(e){ toast('設定沒有同步成功：'+e.message); });
+  },700);
+}
+/* 把雲端設定套到目前畫面；陣列就地替換，讓已開著的設定畫面也跟著同一份資料 */
+function applyPrefs(o){
+  var changed=false;
+  ['quicks','stats','types'].forEach(function(k){
+    if(Object.prototype.toString.call(o[k])==='[object Array]' &&
+       JSON.stringify(o[k])!==JSON.stringify(PREFS[k])){
+      PREFS[k].length=0; o[k].forEach(function(v){ PREFS[k].push(v); }); changed=true;
+    }
+  });
+  ['nightFrom','nightTo'].forEach(function(k){
+    if(o[k]!=null && +o[k]!==PREFS[k]){ PREFS[k]=+o[k]; changed=true; }
+  });
+  ['clock12','nurse'].forEach(function(k){
+    if(o[k]!=null && !!o[k]!==PREFS[k]){ PREFS[k]=!!o[k]; changed=true; }
+  });
+  if(changed) savePrefsLocal();
+  return changed;
+}
+function pullPrefs(){
+  var key=prefsKey(); if(!key) return;
+  api({action:'getSettings'}).then(function(j){
+    if(prefsTimer || Date.now()-prefsSavedAt<5000) return;   /* 自己剛改的還在送，先不覆蓋 */
+    var raw=(j.settings||{})[key];
+    if(!raw){ savePrefs(); return; }          /* 雲端還沒有：用這台的設定當起點 */
+    var o=null; try{ o=JSON.parse(raw); }catch(e){}
+    if(o && applyPrefs(o)) render();
+  }).catch(function(){});
 }
 
 /* 台灣 CDC 現行兒童預防接種時程（公費）＋常見自費項目 */
@@ -796,6 +846,7 @@ function pull(silent,retry){
     S.children=alive(j.children); S.records=alive(j.records); S.handoff=alive(j.handoff);
     if(!S.kid || !kid()) S.kid=(S.children[0]||{}).id||'';
     S.loaded=true; setSync(''); cacheSave(); render();
+    pullPrefs();
   }).catch(function(e){
     if(!retry && /忙碌|不是資料格式|逾時|Failed to fetch|NetworkError|Load failed/i.test(e.message)){
       return new Promise(function(res){ setTimeout(res,2500); }).then(function(){
@@ -983,7 +1034,7 @@ function autoGrowFit(ta){
    5. 新增／編輯紀錄
    ============================================================ */
 
-/* ＋ 按下後：圓圈展開的快速選單。項目跟著首頁快捷鍵設定，其餘收在「其他」 */
+/* ＋ 按下後：圓圈展開的快速選單，項目照「＋ 選單項目」設定 */
 function closeRadial(){
   var o=document.getElementById('radial');
   if(!o) return;
@@ -992,15 +1043,13 @@ function closeRadial(){
 }
 function openRadial(){
   if(document.getElementById('radial')){ closeRadial(); return; }
+  /* 圓圈上的項目與順序，完全照「設定 → ＋ 選單項目」 */
   var shown=PREFS.quicks.filter(function(k){
     if(k==='nurse') return PREFS.nurse;
     return TYPES[k];
   });
-  if(!shown.length) shown=Object.keys(TYPES).slice(0,6);
-  /* 保健項目固定出現；已在快捷鍵裡的就不重複 */
-  var rest=['growth','dental','vaccine'].filter(function(k){ return shown.indexOf(k)<0; });
-  /* 快捷鍵項目在前，保健三項（身高體重、看牙齒、疫苗）固定接在後面，全部直接展開 */
-  var items=shown.concat(rest).map(function(k){
+  if(!shown.length) shown=DEFAULT_QUICKS.filter(function(k){ return TYPES[k]; });
+  var items=shown.map(function(k){
     if(k==='nurse') return {k:k, em:QUICKS.nurse.em, lb:QUICKS.nurse.lb, c:'#EE6983'};
     return {k:k, em:TYPES[k].em, lb:TYPES[k].lb, c:TYPES[k].color};
   });
@@ -1443,14 +1492,14 @@ function openMenu(){
       if(PREFS.nurse){
         closeSheet();
         S.tab='today'; render();
-        toast('已開啟，首頁多了一顆 🤱 親餵');
+        toast('已開啟，＋ 選單多了一顆 🤱 親餵');
       }else{
         toast('已關閉');
         render();
       }
     };
     bd.appendChild(nt);
-    bd.appendChild(el('div','bandNote','開啟後「今日」頁會多一顆 🤱 親餵快捷鍵，位置和順序可以在下面的「自訂顯示項目」裡自由調整。'));
+    bd.appendChild(el('div','bandNote','開啟後按右下角 ＋ 展開的圓圈會多一顆 🤱 親餵，位置可以在「自訂顯示項目 → ＋ 選單項目」調整。'));
 
     var bW=el('button','btn ghost','⌚ 手錶捷徑');
     bW.style.marginTop='10px';
@@ -1756,7 +1805,7 @@ function openPeeReminder(){
 function openPeeReminderStub(){}
 function openCustomize(){
   openSheet('自訂顯示項目',function(bd){
-    bd.appendChild(el('div','bandNote','勾選要顯示的項目，順序就是你點選的順序。這份設定只影響這台裝置，每個人可以各自設定。'));
+    bd.appendChild(el('div','bandNote','這些設定全家共用：同一個寶寶的設定，在每個人的手機上都一樣，改了會自動同步。'));
 
     function picker(title,defs,list,max,hint){
       bd.appendChild(el('div','secTitle',title));
@@ -1849,7 +1898,7 @@ function openCustomize(){
       build();
     }
 
-    picker('首頁快捷鍵',QUICKS,PREFS.quicks,10,'每列 4 個');
+    picker('＋ 選單項目',QUICKS,PREFS.quicks,11,'按右下角 ＋ 展開的圓圈，依此順序從正上方順時針排');
     picker('首頁統計數字',STATS,PREFS.stats,10,'每列 4 個');
     picker('統計頁類別',STAT_TYPES,PREFS.types,7,'統計頁上方的切換鈕');
 
@@ -2608,22 +2657,6 @@ function viewToday(root){
     card2.appendChild(goBtn);
     card2.onclick=function(){ careSub='dental'; S.tab='vaccine'; render(); };
     root.appendChild(card2);
-  }
-
-  /* 快速鍵（可在設定中自訂；親餵要開啟計時器才會出現） */
-  var qs=PREFS.quicks.filter(function(t){
-    if(t==='nurse') return PREFS.nurse;
-    return QUICKS[t];
-  });
-  if(qs.length){
-    var qg=el('div','quickGrid');
-    qs.forEach(function(t){
-      var b=el('button','quick','<span class="em">'+QUICKS[t].em+'</span><span class="lb">'+QUICKS[t].lb+'</span>');
-      b.onclick = t==='nurse' ? openNurse : function(){ openRecordForm(t); };
-      qg.appendChild(b);
-    });
-    fitRows(qg,qs.length);
-    root.appendChild(qg);
   }
 
   /* 今日統計（可在設定中自訂） */
@@ -3857,6 +3890,7 @@ function viewHandoff(root){
    ============================================================ */
 function render(){
   var k=kid();
+  if(S.loaded && S.kid && S._prefsKid!==S.kid){ S._prefsKid=S.kid; setTimeout(pullPrefs,0); }
   if(k){
     $('#kidAv').textContent=k.name.slice(0,1);
     $('#kidNm').textContent=k.name;
