@@ -287,6 +287,27 @@ textarea.in{min-height:46px;resize:none;line-height:1.5;overflow:hidden}
 .photoPrev img{width:100%;border-radius:13px;display:block}
 .photoPrev button{position:absolute;top:8px;right:8px;background:rgba(58,32,39,.7);color:#fff;
   width:30px;height:30px;border-radius:50%;display:grid;place-items:center}
+/* 圓圈展開的新增選單 */
+#radial{position:fixed;inset:0;z-index:60;background:rgba(40,8,22,0);
+  -webkit-backdrop-filter:blur(0);backdrop-filter:blur(0);
+  transition:background .22s,backdrop-filter .22s}
+#radial.on{background:rgba(40,8,22,.55);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+.rdRing{position:absolute;left:50%;top:46%;width:0;height:0}
+.rdItem{position:absolute;left:0;top:0;border-radius:50%;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;
+  box-shadow:0 6px 16px rgba(60,5,25,.3);border:2px solid #FCF5EE;
+  transform:translate(0,0) scale(.3);opacity:0;
+  transition:transform .28s cubic-bezier(.2,.9,.3,1.25),opacity .2s}
+#radial.on .rdItem{opacity:1}
+.rdItem .em{font-size:26px;line-height:1}
+.rdItem .lb{font-size:11.5px;font-weight:700;white-space:nowrap}
+.rdItem:active{filter:brightness(.92)}
+.rdCenter{position:absolute;left:-38px;top:-38px;width:76px;height:76px;border-radius:50%;
+  background:linear-gradient(140deg,var(--rose),var(--wine));color:#fff;
+  font-size:40px;font-weight:300;line-height:1;display:grid;place-items:center;
+  box-shadow:0 8px 22px rgba(133,14,53,.45);border:3px solid #FCF5EE;
+  transform:rotate(0deg) scale(.6);transition:transform .25s}
+#radial.on .rdCenter{transform:rotate(45deg) scale(1)}
 .typeGrid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
 .typeGrid button{background:#fff;border-radius:17px;padding:15px 6px;box-shadow:0 2px 8px rgba(133,14,53,.05)}
 .typeGrid .em{font-size:26px;display:block}
@@ -961,15 +982,123 @@ function autoGrowFit(ta){
 /* ============================================================
    5. 新增／編輯紀錄
    ============================================================ */
-function openTypePicker(){
-  openSheet('要記錄什麼？',function(bd){
-    var g=el('div','typeGrid');
-    Object.keys(TYPES).forEach(function(t){
-      var b=el('button',null,'<span class="em">'+TYPES[t].em+'</span><span class="lb">'+TYPES[t].lb+'</span>');
-      b.onclick=function(){ closeSheet(); setTimeout(function(){openRecordForm(t);},180); };
-      g.appendChild(b);
+
+/* ＋ 按下後：圓圈展開的快速選單。項目跟著首頁快捷鍵設定，其餘收在「其他」 */
+function closeRadial(){
+  var o=document.getElementById('radial');
+  if(!o) return;
+  o.classList.remove('on');
+  setTimeout(function(){ if(o.parentNode) o.parentNode.removeChild(o); },220);
+}
+function openRadial(){
+  if(document.getElementById('radial')){ closeRadial(); return; }
+  var shown=PREFS.quicks.filter(function(k){
+    if(k==='nurse') return PREFS.nurse;
+    return TYPES[k];
+  });
+  if(!shown.length) shown=Object.keys(TYPES).slice(0,6);
+  /* 保健項目固定出現；已在快捷鍵裡的就不重複 */
+  var rest=['growth','dental','vaccine'].filter(function(k){ return shown.indexOf(k)<0; });
+  /* 快捷鍵項目在前，保健三項（身高體重、看牙齒、疫苗）固定接在後面，全部直接展開 */
+  var items=shown.concat(rest).map(function(k){
+    if(k==='nurse') return {k:k, em:QUICKS.nurse.em, lb:QUICKS.nurse.lb, c:'#EE6983'};
+    return {k:k, em:TYPES[k].em, lb:TYPES[k].lb, c:TYPES[k].color};
+  });
+
+  var o=el('div',null,'');
+  o.id='radial';
+  var ring=el('div','rdRing');
+  o.appendChild(ring);
+
+  var n=items.length;
+  var size = n<=6 ? 74 : n<=8 ? 68 : 62;
+  /* 半徑取「剛好不重疊」的最小值：相鄰圓圈留 8px、離中間按鈕留 10px */
+  var R = Math.max(38 + size/2 + 10, (size + 8) / (2*Math.sin(Math.PI/n)));
+  var maxR = Math.min(window.innerWidth, window.innerHeight-140)/2 - size/2 - 8;
+  R = Math.min(R, maxR);
+  items.forEach(function(it,i){
+    var ang = -Math.PI/2 + (Math.PI*2/n)*i;     /* 從正上方開始順時針排 */
+    var x = Math.cos(ang)*R, y = Math.sin(ang)*R;
+    var b=el('button','rdItem','<span class="em">'+it.em+'</span><span class="lb">'+esc(it.lb)+'</span>');
+    b.style.width=b.style.height=size+'px';
+    b.style.marginLeft=b.style.marginTop=(-size/2)+'px';
+    /* 系統配色依圖示深淺決定：
+       偏黃／偏淺的圖示 → 深酒紅底；顏色較深的圖示 → 淺粉底；其餘 → 玫瑰底 */
+    var WINE_BG={sleep:1,med:1,growth:1,solid:1,nurse:1,feed:1,temp:1};
+    var PINK_BG={poop:1,pee:1,vaccine:1};
+    var pc = WINE_BG[it.k] ? ['#850E35','#FCF5EE']
+           : PINK_BG[it.k] ? ['#FFC4C4','#850E35']
+           : ['#EE6983','#3A0A1C'];
+    b.style.background=pc[0];
+    b.style.color=pc[1];
+    b.style.transitionDelay=(i*18)+'ms';
+    b.setAttribute('data-x',x); b.setAttribute('data-y',y);
+    b.onclick=function(e){
+      e.stopPropagation();
+      closeRadial();
+      setTimeout(function(){
+        if(it.k==='_more') openTypePicker(rest);
+        else if(it.k==='nurse') openNurse();
+        else openRecordForm(it.k);
+      },180);
+    };
+    ring.appendChild(b);
+  });
+
+  var center=el('button','rdCenter','＋');
+  center.setAttribute('aria-label','關閉');
+  center.onclick=function(e){ e.stopPropagation(); closeRadial(); };
+  ring.appendChild(center);
+
+  o.onclick=closeRadial;
+  document.body.appendChild(o);
+  /* 下一個畫格再展開，才有從中間飛出去的動畫 */
+  requestAnimationFrame(function(){ requestAnimationFrame(function(){
+    o.classList.add('on');
+    Array.prototype.forEach.call(ring.querySelectorAll('.rdItem'),function(b){
+      b.style.transform='translate('+b.getAttribute('data-x')+'px,'+b.getAttribute('data-y')+'px) scale(1)';
     });
+  }); });
+}
+
+function openTypePicker(onlyKeys){
+  openSheet('要記錄什麼？',function(bd){
+    /* 跟著首頁快捷鍵的設定與順序；其餘項目收在「其他」裡 */
+    var shown = onlyKeys && onlyKeys.length ? onlyKeys.slice() :
+      PREFS.quicks.filter(function(k){
+        if(k==='nurse') return PREFS.nurse;
+        return TYPES[k];
+      });
+    if(!shown.length) shown=Object.keys(TYPES);
+    function btnFor(k){
+      var em = k==='nurse' ? QUICKS.nurse.em : TYPES[k].em;
+      var lb = k==='nurse' ? QUICKS.nurse.lb : TYPES[k].lb;
+      var b=el('button',null,'<span class="em">'+em+'</span><span class="lb">'+lb+'</span>');
+      b.onclick=function(){
+        closeSheet();
+        setTimeout(function(){ if(k==='nurse') openNurse(); else openRecordForm(k); },180);
+      };
+      return b;
+    }
+    var g=el('div','typeGrid');
+    shown.forEach(function(k){ g.appendChild(btnFor(k)); });
     bd.appendChild(g);
+
+    var rest=onlyKeys ? [] : Object.keys(TYPES).filter(function(k){ return shown.indexOf(k)<0; });
+    if(rest.length){
+      var more=el('button','btn ghost','其他項目（'+rest.length+'）');
+      more.style.marginTop='12px';
+      var g2=el('div','typeGrid');
+      g2.style.cssText='display:none;margin-top:12px';
+      rest.forEach(function(k){ g2.appendChild(btnFor(k)); });
+      more.onclick=function(){
+        var open=g2.style.display==='none';
+        g2.style.display=open?'':'none';
+        more.textContent=open?'收起':'其他項目（'+rest.length+'）';
+      };
+      bd.appendChild(more);
+      bd.appendChild(g2);
+    }
   });
 }
 
@@ -1354,13 +1483,13 @@ function openMenu(){
 }
 /* 手錶捷徑：產生不需登入的純 HTML 網址，並可設定要顯示哪些按鈕 */
 var WATCH_BTNS={
-  pee:{lb:'💧 尿尿'}, poop:{lb:'💩 大便'}, sleep:{lb:'🌙 開始睡'}, wake:{lb:'☀ 起床了'},
+  pee:{lb:'💧 尿尿'}, poop:{lb:'💩 大便'}, sleep:{lb:'🌙 開始睡'}, wake:{lb:'☀️ 起床了'},
   feed:{lb:'🍼 餵奶'}, solid:{lb:'🥣 副食品'}, med:{lb:'💊 用藥'}, temp:{lb:'🌡 體溫'}
 };
 var WATCH_STATS={
   pee:{lb:'💧 距上次尿尿'}, poop:{lb:'💩 距上次大便'}, sleep:{lb:'🌙 距上次睡眠'},
   feed:{lb:'🍼 距上次餵奶'}, med:{lb:'💊 距上次用藥'}, temp:{lb:'🌡 距上次量體溫'},
-  awake:{lb:'☀ 清醒時間'}
+  awake:{lb:'☀️ 清醒時間'}
 };
 function openWatch(){
   openSheet('手錶捷徑 ⌚',function(bd){
@@ -2613,7 +2742,7 @@ function viewToday(root){
     var from, icon;
     if(r.type==='sleep'){
       if(!r.endAt) return '';               /* 還在睡就不顯示 */
-      from=new Date(r.endAt); icon='☀ ';
+      from=new Date(r.endAt); icon='☀️ ';
     }else{
       from=new Date(r.startAt); icon='↺ ';
     }
@@ -3770,7 +3899,7 @@ document.querySelectorAll('#tabs button').forEach(function(b){
     render();
   };
 });
-$('#fab').onclick=openTypePicker;
+$('#fab').onclick=openRadial;
 $('#kidBtn').onclick=function(){ S.children.length?openKidPicker():openChildForm(); };
 $('#searchBtn').onclick=openSearch;
 enableSwipe($('#main'),false);   /* 整頁可滑，只綁一次 */
