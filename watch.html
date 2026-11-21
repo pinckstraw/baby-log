@@ -82,7 +82,7 @@
           g+='<line x1="'+(50-half)+'" y1="'+ly+'" x2="'+(50+half)+'" y2="'+ly+
             '" stroke="'+PINK+'" stroke-opacity="0.22" stroke-width="0.4"/>';
         }
-        var st=stats[i], label=LABEL[st.icon]||'';
+        var st=stats[i], label=st.label||LABEL[st.icon]||'';
         var dim = st.txt==='—';
         g+='<text x="36" y="'+(cy+ic*0.36)+'" text-anchor="middle" font-size="'+ic+'">'+esc(emo(st.icon))+'</text>'+
           '<text x="45" y="'+(cy+big*0.18)+'" font-size="'+big+'" font-weight="bold" fill="'+
