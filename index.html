@@ -1404,10 +1404,11 @@ function openRecordForm(type,rec){
       var del=el('button','btn ghost','刪除這筆'); del.style.marginTop='10px';
       del.onclick=function(){
         if(!confirm('確定刪除這筆紀錄？')) return;
+        del.disabled=true; del.textContent='刪除中…';
         removeItem('records',rec.id).then(function(){
           S.records=S.records.filter(function(x){return x.id!==rec.id;});
           closeSheet(); render(); toast('已刪除');
-        });
+        }).catch(function(){ del.disabled=false; del.textContent='刪除這筆'; });
       };
       bd.appendChild(del);
     }
@@ -1442,10 +1443,11 @@ function openChildForm(c){
       var del=el('button','btn ghost','刪除這個寶寶的所有資料'); del.style.marginTop='10px';
       del.onclick=function(){
         if(!confirm('確定刪除 '+c.name+' ？紀錄會一併隱藏。')) return;
+        del.disabled=true; del.textContent='刪除中…';
         removeItem('children',c.id).then(function(){
           S.children=S.children.filter(function(x){return x.id!==c.id;});
           S.kid=(S.children[0]||{}).id||''; closeSheet(); render();
-        });
+        }).catch(function(){ del.disabled=false; del.textContent='刪除這個寶寶的所有資料'; });
       };
       bd.appendChild(del);
     }
@@ -2566,11 +2568,12 @@ function viewToday(root){
     var wb=el('button','wakeBtn','起床了');
     wb.onclick=function(){
       var item=Object.assign({},os,{endAt:new Date().toISOString()});
+      wb.disabled=true; wb.textContent='儲存中…';
       push('records',item).then(function(saved){
         var i=S.records.findIndex(function(x){return x.id===saved.id;});
         if(i>=0)S.records[i]=saved; render();
         toast('這覺睡了 '+dur(new Date(saved.endAt)-new Date(saved.startAt)));
-      });
+      }).catch(function(){ wb.disabled=false; wb.textContent='起床了'; });
     };
     card.appendChild(wb);
     timerCards.push(card);
@@ -3873,9 +3876,10 @@ function viewHandoff(root){
       var del=el('button',null,'刪除');
       del.onclick=function(){
         if(!confirm('刪除這則留言？'+((kids[m.id]||[]).length?'（底下的回覆會保留）':'')))return;
+        del.disabled=true; del.textContent='刪除中…';
         removeItem('handoff',m.id).then(function(){
           S.handoff=S.handoff.filter(function(x){return x.id!==m.id;}); render();
-        });
+        }).catch(function(){ del.disabled=false; del.textContent='刪除'; });
       };
       acts.appendChild(del);
     }
@@ -3943,7 +3947,7 @@ $('#kidBtn').onclick=function(){ S.children.length?openKidPicker():openChildForm
 $('#searchBtn').onclick=openSearch;
 enableSwipe($('#main'),false);   /* 整頁可滑，只綁一次 */
 $('#menuBtn').onclick=openMenu;
-$('#syncBtn').onclick=function(){ pull().then(function(){toast('已更新');}); };
+$('#syncBtn').onclick=function(){ toast('同步中…'); pull().then(function(){toast('已更新');}); };
 $('#lightbox').onclick=function(){ $('#lightbox').classList.remove('on'); };
 
 function showApp(){
