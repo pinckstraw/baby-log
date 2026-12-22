@@ -385,6 +385,7 @@ svg.chart{width:100%;display:block;overflow:visible}
 #setup .logo{font-size:44px;text-align:center}
 #setup h1{text-align:center;color:var(--wine);margin:8px 0 6px;font-size:24px}
 #setup p.lead{text-align:center;color:var(--mute);font-size:13.5px;margin:0 0 22px}
+.pwBox{display:flex;gap:8px;align-items:center}.pwBox .in{flex:1;min-width:0}.pwEye{flex:none;min-height:44px;padding:0 14px;border-radius:12px;background:var(--pink);color:var(--wine);font-size:14px;font-weight:700}
 </style>
 </head>
 <body>
@@ -397,7 +398,7 @@ svg.chart{width:100%;display:block;overflow:visible}
   <div class="f"><label>網頁應用程式網址（.../exec）</label>
     <input class="in" id="suUrl" placeholder="https://script.google.com/macros/s/..../exec" inputmode="url"></div>
   <div class="f"><label>通關密語</label>
-    <input class="in" id="suSecret" placeholder="你在 Code.gs 設定的那組"></div>
+    <input class="in" id="suSecret" type="password" autocomplete="off" placeholder="你在 Code.gs 設定的那組"></div>
   <div class="f"><label>你是誰（會顯示在每筆紀錄上）</label>
     <input class="in" id="suWho" placeholder="例如：媽媽、爸爸、陳阿姨"></div>
   <button class="btn" id="suGo">連線</button>
@@ -901,6 +902,15 @@ function field(label,inner){
 function input(type,val,ph){
   var i=el('input','in'); i.type=type||'text'; if(val!=null)i.value=val; if(ph)i.placeholder=ph; return i;
 }
+/* 密語欄位：預設隱藏成 ●●●，旁邊按「顯示」才看得到 */
+function pwBox(i){
+  i.type='password'; i.autocomplete='off';
+  var w=el('div','pwBox'), b=el('button','pwEye','顯示'); b.type='button';
+  b.onclick=function(){ var show=i.type==='password'; i.type=show?'text':'password'; b.textContent=show?'隱藏':'顯示'; };
+  if(i.parentNode) i.parentNode.replaceChild(w,i);
+  w.appendChild(i); w.appendChild(b); return w;
+}
+pwBox(document.getElementById('suSecret'));
 function segment(opts,val,onch){
   var w=el('div','seg');
   opts.forEach(function(o){
