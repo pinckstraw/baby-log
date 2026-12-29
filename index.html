@@ -171,6 +171,7 @@ mark{background:#FFE08A;color:var(--ink);border-radius:3px;padding:0 1px}
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.2}
 .st .l{font-size:10.5px;color:var(--mute);margin-top:1px;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.st.since{background:#FCE4E4}
 .st.compact{display:flex;align-items:center;justify-content:center;gap:4px;
   padding:9px 5px;align-self:flex-start}
 .st.compact .ic{font-size:15px;line-height:1}
@@ -2916,6 +2917,8 @@ function viewToday(root){
   function statCell(key){
     var def=STATS[key];
     var cell=el('div','st');
+    /* 「距上次多久」這類用淡粉底色，跟今天的次數、總量（白底）分開（Joyce 12/29：混在一起，用底色區分） */
+    if(/^last/.test(key)||key==='awake') cell.classList.add('since');
     if(def.cp!=null){
       /* 次數／數值類：一行顯示，例如 💩 1 次 */
       cell.classList.add('compact');
