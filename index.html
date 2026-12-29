@@ -173,8 +173,9 @@ mark{background:#FFE08A;color:var(--ink);border-radius:3px;padding:0 1px}
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .st.since{background:#F8D2D9}
 .st.row2{display:grid;grid-template-columns:auto minmax(0,auto);justify-content:center;align-items:center;align-content:center;
-  column-gap:7px;row-gap:1px;text-align:left;padding:9px 8px}
-.st.row2 .ic{grid-row:1/3;font-size:22px;line-height:1}
+  column-gap:4px;row-gap:1px;text-align:left;padding:9px 5px}
+.st.row2 .ic{grid-row:1/3;font-size:19px;line-height:1}
+.st.row2 .v{text-overflow:clip}
 .st.row2 .v,.st.row2 .l{grid-column:2;margin-top:0}
 .st.compact{display:flex;align-items:center;justify-content:center;gap:4px;
   padding:9px 5px;align-self:flex-start}
@@ -2213,6 +2214,14 @@ function openReport(){
   });
 }
 
+/* 統計格的數字放不下時自動縮小字，不要變成「1天1…」（Joyce 12/29） */
+function fitStatText(){
+  document.querySelectorAll('.st.row2 .v').forEach(function(v){
+    v.style.fontSize='';
+    var fs=parseFloat(getComputedStyle(v).fontSize)||17;
+    while(v.scrollWidth>v.clientWidth+1 && fs>10){ fs-=1; v.style.fontSize=fs+'px'; }
+  });
+}
 function exportCsv(){
   var k=kid(); if(!k) return;
   var rows=[['時間','結束','類型','內容','備註','紀錄者']];
@@ -2935,7 +2944,7 @@ function viewToday(root){
       cell.classList.add('row2');
       cell.innerHTML='<div class="ic">'+def.em+'</div>'+
         '<div class="v" data-stat="'+key+'" style="color:'+def.c+'">'+statValue(key)+'</div>'+
-        '<div class="l">'+def.lb+'</div>';
+        '<div class="l">'+(/^距上次/.test(def.lb)?'距上次':def.lb)+'</div>';   /* 圖案已經說明是什麼，名稱只寫「距上次」（Joyce 12/29） */
     }
     return cell;
   }
@@ -2975,8 +2984,10 @@ function viewToday(root){
       var cells=document.querySelectorAll('[data-stat]');
       if(!cells.length){ clearInterval(window._statTick); return; }
       cells.forEach(function(c){ c.textContent=statValue(c.dataset.stat); });
+      fitStatText();
     },30000);
   }
+  setTimeout(fitStatText,0);
 
   /* 日期切換（可左右滑動） */
   root.appendChild(el('div','secTitle','時間軸'));
