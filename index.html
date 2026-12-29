@@ -1578,6 +1578,9 @@ function openMenu(){
     var b4=el('button','btn ghost','匯出目前寶寶的紀錄（CSV）'); b4.style.marginTop='10px';
     b4.onclick=function(){ exportCsv(); closeSheet(); };
     bd.appendChild(b4);
+    var bP=el('button','btn ghost','匯出日誌 PDF（交接用）'); bP.style.marginTop='10px';
+    bP.onclick=function(){ closeSheet(); setTimeout(openReport,180); };
+    bd.appendChild(bP);
     var b2=el('button','btn ghost','登出這台裝置'); b2.style.marginTop='10px';
     b2.onclick=function(){
       if(!confirm('登出後需要重新輸入網址與通關密語，資料不會被刪除。')) return;
@@ -2012,6 +2015,196 @@ function openCustomize(){
     var done=el('button','btn','完成'); done.style.marginTop='10px';
     done.onclick=function(){ closeSheet(); render(); };
     bd.appendChild(done);
+  });
+}
+
+/* ============================================================
+   匯出日誌 PDF：換保母、交接時用。第 1 頁是重點，每天明細放最後
+   ============================================================ */
+var REPORT_CSS='body{font-family:sans-serif;color:#3A2027;font-size:10.5pt;line-height:1.5}'+
+  'h1{font-size:17pt;color:#850E35;margin:0 0 2pt}h2{font-size:12.5pt;color:#850E35;margin:14pt 0 4pt;border-bottom:1.5pt solid #FFC4C4;padding-bottom:2pt}'+
+  'h3{font-size:11pt;margin:10pt 0 3pt}.s{color:#9A8189;font-size:9.5pt;margin:0}p{margin:2pt 0}'+
+  'table{width:100%;border-collapse:collapse;margin-top:3pt}td,th{border:1px solid #F0E3DA;padding:2pt 5pt;text-align:left;vertical-align:top}'+
+  'th{background-color:#FCE4E4;color:#3A2027}.hot{color:#D2523F;font-weight:bold}.pb{page-break-before:always}';
+function reportHtml(days){
+  var k=kid(); if(!k) return '';
+  var now=new Date(), d0=new Date(now.getFullYear(),now.getMonth(),now.getDate()-(days-1));
+  var all=kidRecords();
+  var recs=all.filter(function(r){ return new Date(r.startAt)>=d0 || (r.endAt && new Date(r.endAt)>=d0); });
+  var D=function(d){ return d.getFullYear()+'/'+pad(d.getMonth()+1)+'/'+pad(d.getDate()); };
+  var W='日一二三四五六';
+  var DW=function(d){ return (d.getMonth()+1)+'/'+d.getDate()+'（'+W[d.getDay()]+'）'; };
+  var T=function(iso){ return hhmm(iso); };
+  var of=function(t){ return recs.filter(function(r){return r.type===t;}); };
+  var h='<h1>'+esc(k.name)+' 的育兒日誌</h1>';
+  h+='<p class="s">'+(k.birthdate?'生日 '+D(new Date(k.birthdate))+'・目前 '+esc(ageText(k.birthdate))+'｜':'')+
+     '期間 '+D(d0)+' ～ '+D(now)+'（'+days+' 天）｜製作 '+D(now)+' '+T(now.toISOString())+'</p>';
+  if(!recs.length){ return h+'<p style="margin-top:12pt">這段期間還沒有紀錄。</p>'; }
+
+  /* ---- 每天的數字 ---- */
+  var dayList=[]; for(var i=0;i<days;i++){ var dd=new Date(d0.getFullYear(),d0.getMonth(),d0.getDate()+i); dayList.push(dd); }
+  var per=dayList.map(function(dd){
+    var a=dd.getTime(), b=a+86400000, o={d:dd,sleep:0,naps:0,feed:0,ml:0,nurse:0,nurseMin:0,solid:0,poop:0,pee:0,med:0,n:0};
+    recs.forEach(function(r){
+      var s=new Date(r.startAt).getTime(), x=parseData(r);
+      if(r.type==='sleep'){
+        var e=r.endAt?new Date(r.endAt).getTime():Math.min(Date.now(),b);
+        var ov=Math.min(e,b)-Math.max(s,a); if(ov>0) o.sleep+=ov;
+        if(s>=a&&s<b) o.naps++;
+      }
+      if(s<a||s>=b) return;
+      o.n++;
+      if(r.type==='feed'){
+        if(x.method==='親餵'||x.L!=null||x.R!=null){ o.nurse++; o.nurseMin+=parseFloat(x.amount)||0; }
+        else { o.feed++; o.ml+=parseFloat(x.amount)||0; }
+      }
+      if(o[r.type]!=null && r.type!=='feed' && r.type!=='sleep') o[r.type]++;
+    });
+    return o;
+  });
+  /* 平均只算整天：選超過 1 天時不算今天（今天還沒過完） */
+  var full=days>1?per.slice(0,-1):per;
+  var used=full.filter(function(o){return o.n||o.sleep;}); var nd=Math.max(1,used.length);
+  var sum=function(f){ return used.reduce(function(a,o){return a+o[f];},0); };
+  var avg=function(f,dp){ var v=sum(f)/nd; return dp?v.toFixed(dp):Math.round(v*10)/10; };
+
+  h+='<h2>'+(days>1?'作息重點（'+used.length+' 天平均，不算今天）':'作息重點（今天到目前）')+'</h2><table>';
+  var EV=days>1?'每天 ':'';
+  var row=function(a,b){ h+='<tr><th style="width:26%">'+a+'</th><td>'+b+'</td></tr>'; };
+  if(sum('naps')||sum('sleep')) row('睡眠',(days>1?'每天約 ':'共 ')+(sum('sleep')/nd/3600000).toFixed(1)+' 小時，睡 '+avg('naps')+' 次');
+  if(sum('feed')) row('瓶餵',EV+avg('feed')+' 次'+(sum('ml')?(days>1?'，共約 ':'，共 ')+Math.round(sum('ml')/nd)+' ml，每次約 '+Math.round(sum('ml')/sum('feed'))+' ml':''));
+  if(sum('nurse')) row('親餵',EV+avg('nurse')+' 次'+(sum('nurseMin')?'，每次約 '+Math.round(sum('nurseMin')/sum('nurse'))+' 分鐘':''));
+  var fs=of('feed').map(function(r){return new Date(r.startAt).getTime();}).sort(function(a,b){return a-b;}), gaps=[];
+  for(var g=1;g<fs.length;g++){ var gp=fs[g]-fs[g-1]; if(gp<8*3600000) gaps.push(gp); }
+  if(gaps.length) row('餵奶間隔','平均約 '+durShort(gaps.reduce(function(a,b){return a+b;},0)/gaps.length));
+  if(sum('solid')) row('副食品',EV+avg('solid')+' 次');
+  if(sum('poop')) row('大便',EV+avg('poop')+' 次');
+  if(sum('pee')) row('尿尿',EV+avg('pee')+' 次');
+  h+='</table>';
+
+  /* ---- 最近一次 ---- */
+  var lastRows=['feed','sleep','poop','pee','solid','med','temp'].map(function(t){
+    var r=all.filter(function(x){return x.type===t;})[0]; if(!r) return '';
+    return '<tr><th style="width:26%">'+TYPES[t].lb+'</th><td>'+D(new Date(r.startAt))+' '+T(r.startAt)+'</td><td>'+esc(summary(r)||r.note||'')+'</td></tr>';
+  }).join('');
+  if(lastRows) h+='<h2>最近一次</h2><table>'+lastRows+'</table>';
+
+  /* ---- 副食品 ---- */
+  var foods={}; of('solid').forEach(function(r){ var x=parseData(r), f=(x.food||'').trim(); if(!f) return;
+    if(!foods[f]) foods[f]={n:0,acc:x.accept||'',at:r.startAt}; foods[f].n++; });
+  var fk=Object.keys(foods);
+  if(fk.length){
+    h+='<h2>吃過的副食品</h2><table><tr><th>食物</th><th>次數</th><th>最近一次反應</th></tr>'+
+      fk.map(function(f){ return '<tr><td>'+esc(f)+'</td><td>'+foods[f].n+' 次</td><td>'+esc(foods[f].acc)+'</td></tr>'; }).join('')+'</table>';
+  }
+
+  /* ---- 健康 ---- */
+  var hh='';
+  var meds=of('med');
+  if(meds.length) hh+='<h3>用藥</h3><table><tr><th style="width:26%">時間</th><th>內容</th></tr>'+meds.map(function(r){
+    return '<tr><td>'+DW(new Date(r.startAt))+' '+T(r.startAt)+'</td><td>'+esc(summary(r))+(r.note?(summary(r)?'<br>':'')+esc(r.note):'')+'</td></tr>'; }).join('')+'</table>';
+  var temps=of('temp');
+  if(temps.length) hh+='<h3>體溫</h3><table><tr><th style="width:26%">時間</th><th>體溫</th></tr>'+temps.map(function(r){
+    var f=isFever(r); return '<tr><td>'+DW(new Date(r.startAt))+' '+T(r.startAt)+'</td><td'+(f?' class="hot"':'')+'>'+esc(summary(r))+(f?'（發燒）':'')+'</td></tr>'; }).join('')+'</table>';
+  var gr=all.filter(function(r){return r.type==='growth';})[0];
+  if(gr) hh+='<h3>最近的身高體重</h3><p>'+D(new Date(gr.startAt))+'　'+esc(summary(gr))+'</p>';
+  var vc=all.filter(function(r){return r.type==='vaccine';})[0];
+  if(vc) hh+='<h3>最近打的疫苗</h3><p>'+D(new Date(vc.startAt))+'　'+esc(summary(vc))+'</p>';
+  var dn=all.filter(function(r){return r.type==='dental';})[0];
+  if(dn) hh+='<h3>最近看牙齒</h3><p>'+D(new Date(dn.startAt))+'　'+esc(summary(dn))+'</p>';
+  if(hh) h+='<h2>健康</h2>'+hh;
+
+  /* ---- 交接留言 ---- */
+  var msgs=S.handoff.filter(function(m){ return new Date(m.at)>=d0 && (m.text||'').trim(); })
+    .sort(function(a,b){return new Date(a.at)-new Date(b.at);});
+  if(msgs.length) h+='<h2>交接留言</h2><table><tr><th style="width:26%">時間</th><th>留言</th></tr>'+msgs.map(function(m){
+    return '<tr><td>'+DW(new Date(m.at))+' '+T(m.at)+(m.by?'<br>'+esc(m.by):'')+'</td><td>'+esc(m.text).replace(/\n/g,'<br>')+'</td></tr>'; }).join('')+'</table>';
+
+  /* ---- 每天一覽 ---- */
+  h+='<h2 class="pb">每天一覽</h2><table><tr><th>日期</th><th>睡眠</th><th>瓶餵</th><th>親餵</th><th>副食品</th><th>大便</th><th>尿尿</th></tr>'+
+    per.slice().reverse().map(function(o){
+      return '<tr><td>'+DW(o.d)+'</td><td>'+(o.sleep?(o.sleep/3600000).toFixed(1)+' 小時':'')+'</td><td>'+(o.feed?o.feed+' 次'+(o.ml?' / '+Math.round(o.ml)+' ml':''):'')+
+        '</td><td>'+(o.nurse?o.nurse+' 次':'')+'</td><td>'+(o.solid||'')+'</td><td>'+(o.poop||'')+'</td><td>'+(o.pee||'')+'</td></tr>';
+    }).join('')+'</table>';
+
+  /* ---- 每天明細（一天一個表，依時間排） ---- */
+  h+='<h2>每天明細</h2>';
+  per.slice().reverse().forEach(function(o){
+    var a=o.d.getTime(), b=a+86400000;
+    var rs=recs.filter(function(r){ var s=new Date(r.startAt).getTime(); return s>=a&&s<b; })
+      .sort(function(x,y){return new Date(x.startAt)-new Date(y.startAt);});
+    if(!rs.length) return;
+    h+='<h3>'+DW(o.d)+'</h3><table><tr><th style="width:18%">時間</th><th style="width:14%">項目</th><th>內容</th><th style="width:14%">紀錄人</th></tr>'+
+      rs.map(function(r){
+        var t=T(r.startAt)+(r.endAt?'～'+T(r.endAt):'');
+        return '<tr><td>'+t+'</td><td>'+(TYPES[r.type]?TYPES[r.type].lb:esc(r.type))+'</td><td'+(r.type==='temp'&&isFever(r)?' class="hot"':'')+'>'+esc(summary(r))+
+          (r.note?(summary(r)?'<br>':'')+'備註：'+esc(r.note):'')+'</td><td>'+esc(r.by||'')+'</td></tr>';
+      }).join('')+'</table>';
+  });
+  return h;
+}
+/* 複製文字（貼到 LINE）：只放重點、留言和每天一覽，明細太長不放 */
+function reportText(node){
+  var out=[], stop=false;
+  Array.prototype.forEach.call(node.children,function(n){
+    if(stop) return;
+    if(n.tagName==='H2' && /每天明細/.test(n.textContent)){ stop=true; return; }
+    if(n.tagName==='STYLE') return;
+    if(n.tagName==='TABLE'){
+      Array.prototype.forEach.call(n.rows,function(r,i){
+        if(Array.prototype.every.call(r.cells,function(c){return c.tagName==='TH';})) return;
+        out.push(Array.prototype.map.call(r.cells,function(c){ return c.innerText.replace(/\n/g,' ').trim(); }).filter(Boolean).join('　'));
+      });
+    }else if(n.tagName==='H2'||n.tagName==='H1'){ out.push(''); out.push('【'+n.textContent+'】'); }
+    else out.push(n.innerText.trim());
+  });
+  return out.join('\n').trim();
+}
+function openReport(){
+  var k=kid(); if(!k) return toast('請先新增寶寶');
+  var days=7;
+  openSheet('匯出日誌 PDF',function(bd){
+    bd.appendChild(el('div','bandNote','換保母、交接時用。選好天數，下面就是 PDF 的內容。'));
+    var seg=el('div','seg'); seg.style.margin='10px 0 12px';
+    [[1,'今天'],[3,'3 天'],[7,'7 天'],[14,'14 天'],[30,'30 天']].forEach(function(p){
+      var b=el('button',p[0]===days?'on':'',p[1]);
+      b.onclick=function(){ days=p[0]; Array.prototype.forEach.call(seg.children,function(x){x.classList.remove('on');}); b.classList.add('on'); draw(); };
+      seg.appendChild(b);
+    });
+    bd.appendChild(seg);
+    var rep=el('div','rep');
+    rep.style.cssText='background:#fff;border:1.5px solid var(--line);border-radius:14px;padding:14px;font-size:13px;overflow-x:auto';
+    var draw=function(){ rep.innerHTML='<style>.rep h1{font-size:19px;color:var(--wine);margin:0 0 2px}.rep h2{font-size:15px;color:var(--wine);margin:16px 0 6px;border-bottom:2px solid var(--pink);padding-bottom:3px}.rep h3{font-size:13.5px;margin:10px 0 4px}.rep .s{color:var(--mute);font-size:12px;margin:0}.rep table{width:100%;border-collapse:collapse}.rep td,.rep th{border:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.rep th{background:#FCE4E4;font-weight:700}.rep .hot{color:#D2523F;font-weight:700}</style>'+reportHtml(days); };
+    draw();
+    bd.appendChild(rep);
+    var pdf=el('button','btn','下載 PDF'); pdf.style.marginTop='14px';
+    pdf.onclick=function(){
+      if(pdf.disabled) return;
+      if(CFG.url==='demo') return toast('示範畫面不能下載，正式版可以');
+      pdf.disabled=true; pdf.textContent='製作中…';
+      var html='<html><head><meta charset="utf-8"><style>'+REPORT_CSS+'</style></head><body>'+reportHtml(days)+
+        '<p style="text-align:center;font-size:9pt;color:#9A8189;margin-top:16pt">© 2026 敲敲盒子 TinkerBox</p></body></html>';
+      api({action:'pdf',html:html},60000).then(function(j){
+        var bin=atob(j.base64), u=new Uint8Array(bin.length); for(var i=0;i<bin.length;i++) u[i]=bin.charCodeAt(i);
+        var a=el('a'); a.href=URL.createObjectURL(new Blob([u],{type:'application/pdf'}));
+        a.download=k.name+'_育兒日誌_'+dkey(new Date())+'.pdf'; document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function(){ URL.revokeObjectURL(a.href); },60000);
+        toast('已開始下載');
+      }).catch(function(e){
+        var m=String(e&&e.message||e);
+        toast(/未知的動作/.test(m)?'後台還沒更新，請照說明更新 Code.gs 並重新部署':'沒有成功：'+m);
+      }).then(function(){ pdf.disabled=false; pdf.textContent='下載 PDF'; });
+    };
+    bd.appendChild(pdf);
+    var cp=el('button','btn ghost','複製文字（貼到 LINE）'); cp.style.marginTop='10px';
+    cp.onclick=function(){
+      var t=reportText(rep), ok=false;
+      var done=function(){ toast('已複製，可以貼到 LINE'); };
+      if(navigator.clipboard&&navigator.clipboard.writeText){ navigator.clipboard.writeText(t).then(done,function(){ fallback(); }); }
+      else fallback();
+      function fallback(){ var ta=el('textarea'); ta.value=t; document.body.appendChild(ta); ta.select(); try{ ok=document.execCommand('copy'); }catch(e){} ta.remove(); ok?done():toast('複製沒有成功'); }
+    };
+    bd.appendChild(cp);
   });
 }
 
