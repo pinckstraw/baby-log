@@ -1771,7 +1771,6 @@ function openWatch(){
         /* 手錶頁跟 index.html 放在同一個 GitHub Pages 資料夾 */
         var base=location.href.split('#')[0].split('?')[0].replace(/[^\/]*$/,'');
         return base+'watch.html?u='+encodeURIComponent(CFG.url)+
-          '&k='+encodeURIComponent(b64(CFG.secret))+
           '&by='+encodeURIComponent(who.value.trim()||'手錶');
       }
       function refreshUrl(){ urlTxt.textContent=watchUrl(); }

@@ -44,11 +44,8 @@
     return m ? decodeURIComponent(m[1].replace(/\+/g,' ')) : '';
   }
   var U=q('u'), BY=q('by')||'手錶', SECRET='';
-  try{ SECRET=decodeURIComponent(escape(atob(q('k')))); }catch(e){}
-  if(!SECRET) SECRET=q('secret');
-  /* 通關密語換過以後，在手錶上輸入一次新的就記在這支手錶（只對同一個網址有效；重新複製網址就用網址裡的）。Joyce 12/30 */
-  var KEYTAG=q('k')||q('secret');
-  try{ var sv=JSON.parse(localStorage.getItem('bl_watch_pw')||'null'); if(sv && sv.tag===KEYTAG && sv.s) SECRET=sv.s; }catch(e){}
+  /* 通關密語不放在網址裡（舊網址帶的也不用）：第一次在手錶上輸入一次，記在這支手錶；換密語後會再問一次。Joyce 12/30 */
+  try{ var sv=JSON.parse(localStorage.getItem('bl_watch_pw')||'null'); if(sv && sv.s) SECRET=sv.s; }catch(e){}
 
   var LABEL={'💧':'尿尿','💩':'大便','🌙':'睡眠','🍼':'餵奶','💊':'用藥','🌡':'量體溫','☀':'清醒'};
   var BLABEL={pee:'尿尿',poop:'大便',sleep:'開始睡',wake:'起床',feed:'餵奶',solid:'副食品',med:'用藥',temp:'體溫'};
@@ -158,7 +155,8 @@
 
   function load(type){
     if(busy) return;
-    if(!U||!SECRET){ showText('網址缺少設定，請從手機 App 的「手錶捷徑」重新複製網址',false); return; }
+    if(!U){ showText('網址缺少設定，請從手機 App 的「手錶捷徑」重新複製網址',false); return; }
+    if(!SECRET){ askPw(type,0,true); return; }
     busy=true; busyType=type;
     if(last) render(last); else showText('載入中…',false);
     var cb='wcb'+(new Date().getTime())+(++seq);
@@ -193,13 +191,13 @@
   }
 
   /* 輸入新的通關密語：輸錯可以重試；剛剛按的記錄按鈕會在密語對了以後自動補送 */
-  function askPw(pendingType,wrong){
+  function askPw(pendingType,wrong,first){
     var box=document.getElementById('pwAsk'); if(box) box.parentNode.removeChild(box);
     box=document.createElement('div'); box.id='pwAsk';
     box.style.cssText='position:fixed;inset:0;z-index:20;background:#1a0710;display:flex;flex-direction:column;'+
       'align-items:center;justify-content:center;padding:0 14%;text-align:center';
     box.innerHTML='<div style="font-size:15px;color:'+PINK+';line-height:1.5;margin-bottom:10px">'+
-      (wrong?'密語不對，再試一次':'通關密語已更換<br>請輸入新的')+'</div>'+
+      (wrong?'密語不對，再試一次':first?'請輸入通關密語':'通關密語已更換<br>請輸入新的')+'</div>'+
       '<input id="pwIn" type="password" autocomplete="off" style="width:100%;box-sizing:border-box;font-size:18px;'+
       'padding:8px 10px;border-radius:14px;border:1px solid '+PINK+';background:#2a0d18;color:'+LIGHT+';text-align:center">'+
       '<span id="pwOk" style="display:inline-block;margin-top:12px;padding:8px 22px;border-radius:20px;background:'+WINE+';color:'+LIGHT+';font-size:16px">確定</span>';
@@ -207,13 +205,13 @@
     var inp=document.getElementById('pwIn');
     function go(){
       var v=(inp.value||'').replace(/^\s+|\s+$/g,''); if(!v) return;
-      var old=SECRET; SECRET=v;
+      var old=SECRET; SECRET=v; var wasFirst=first;
       box.parentNode.removeChild(box);
       checkPw(function(ok){
         if(ok){
-          try{ localStorage.setItem('bl_watch_pw',JSON.stringify({tag:KEYTAG,s:v})); }catch(e){}
-          toast('已記住新密語'); load(pendingType||'');
-        }else{ SECRET=old; askPw(pendingType,true); }
+          try{ localStorage.setItem('bl_watch_pw',JSON.stringify({s:v})); }catch(e){}
+          toast(wasFirst?'已記住密語':'已記住新密語'); load(pendingType||'');
+        }else{ SECRET=old; askPw(pendingType,true,wasFirst); }
       });
     }
     document.getElementById('pwOk').onclick=go;
