@@ -172,7 +172,7 @@
     }
     window[cb]=function(j){
       done();
-      if(!j||!j.ok){ fail((j&&j.error)||'失敗'); return; }
+      if(!j||!j.ok){ var er=(j&&j.error)||'失敗'; if(/通關密語不正確/.test(er)) er='密語已更換，請在手機重新複製手錶網址'; fail(er); return; }
       last={stats:j.stats,btns:j.btns};
       try{ localStorage.setItem('bl_watch',JSON.stringify(last)); }catch(e){}
       render(last);

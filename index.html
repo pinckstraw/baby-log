@@ -794,7 +794,47 @@ var CFG = {
   secret: localStorage.getItem('bl_secret')||'',
   who: localStorage.getItem('bl_who')||''
 };
+/* 通關密語被換掉時（例如家人在試算表改了 B1）：跳出小視窗請輸入新的，
+   輸入一次這台就記住；剛剛沒送出的動作會自動重送，畫面上填到一半的表單也不會不見。（Joyce 12/30） */
+var _repass=null;
 function api(payload,timeoutMs){
+  return apiRaw(payload,timeoutMs).catch(function(e){
+    if(!/通關密語不正確/.test(String(e&&e.message)) || !localStorage.getItem('bl_secret')) throw e;
+    return askNewSecret().then(function(){ return apiRaw(payload,timeoutMs); });
+  });
+}
+function askNewSecret(){
+  if(_repass) return _repass;
+  _repass=new Promise(function(resolve,reject){
+    var bg=el('div'); bg.style.cssText='position:fixed;inset:0;z-index:100000;background:rgba(58,32,39,.45);display:flex;align-items:center;justify-content:center;padding:20px';
+    var box=el('div'); box.style.cssText='background:#fff;border-radius:18px;padding:20px 18px 16px;width:100%;max-width:360px;box-shadow:0 10px 30px rgba(0,0,0,.2)';
+    box.appendChild(el('div',null,'<div style="font-size:17px;font-weight:800;color:var(--wine);margin-bottom:6px">通關密語已更換</div><div style="font-size:13.5px;color:var(--mute);line-height:1.6">請輸入新的通關密語。輸入一次這台就會記住，紀錄都還在。<br>不知道新的密語，可以問家人，或打開試算表的「通關密語」分頁看 B1。</div>'));
+    var inp=el('input','in'); inp.style.marginTop='12px'; inp.placeholder='新的通關密語';
+    var wrap=el('div'); wrap.appendChild(inp); box.appendChild(wrap); pwBox(inp);
+    var msg=el('div'); msg.style.cssText='color:#D2523F;font-size:13px;min-height:18px;margin-top:6px'; box.appendChild(msg);
+    var ok=el('button','btn','確定'); ok.style.marginTop='4px';
+    var no=el('button','btn ghost','先不要'); no.style.marginTop='8px';
+    box.appendChild(ok); box.appendChild(no); bg.appendChild(box); document.body.appendChild(bg);
+    setTimeout(function(){ inp.focus(); },50);
+    function done(){ bg.remove(); _repass=null; }
+    ok.onclick=function(){
+      var s=inp.value.trim(); if(!s){ msg.textContent='請輸入新的通關密語'; return; }
+      ok.disabled=true; ok.textContent='確認中…'; msg.textContent='';
+      var old=CFG.secret; CFG.secret=s;
+      apiRaw({action:'ping'}).then(function(){
+        localStorage.setItem('bl_secret',s); done(); toast('已更新通關密語'); resolve();
+      }).catch(function(e){
+        CFG.secret=old;
+        msg.textContent=/通關密語不正確/.test(e.message)?'密語不對，請再試一次':'連不上：'+e.message;
+        ok.disabled=false; ok.textContent='確定';
+      });
+    };
+    inp.onkeydown=function(e){ if(e.key==='Enter') ok.onclick(); };
+    no.onclick=function(){ done(); reject(new Error('通關密語不正確')); };
+  });
+  return _repass;
+}
+function apiRaw(payload,timeoutMs){
   payload.secret = CFG.secret;
   var ctrl = (typeof AbortController!=='undefined') ? new AbortController() : null;
   var timer = setTimeout(function(){ if(ctrl) ctrl.abort(); }, timeoutMs||20000);
